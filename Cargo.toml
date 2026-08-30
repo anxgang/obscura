@@ -69,3 +69,7 @@ cosmic-text = { path = "vendor/cosmic-text" }
 # would turn every catchable op panic into a hard crash.
 [profile.release]
 panic = "unwind"
+strip = true
+lto = "thin"
+opt-level = 3
+codegen-units = 1
