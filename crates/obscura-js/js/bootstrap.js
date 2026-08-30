@@ -12516,9 +12516,38 @@ class _Canvas2D {
   }
   strokeText(text, x, y) { this.fillText(text, x, y); }
   measureText(t) {
-    const fontSize = parseInt(this.font) || 10;
-    const scale = Math.max(1, Math.round(fontSize / 10));
-    return { width: String(t).length * 6 * scale, actualBoundingBoxAscent: 7*scale, actualBoundingBoxDescent: 2*scale };
+    const textStr = String(t || '');
+    const fontStr = this.font || '10px sans-serif';
+    const fontSize = parseInt(fontStr) || 10;
+    const scale = fontSize / 16;
+    let baseWidth = textStr.length * 9;
+    let baseAscent = 12;
+    let baseDescent = 3;
+
+    for (const fontName in _REAL_FONT_METRICS) {
+      if (fontStr.includes(fontName)) {
+        const metrics = _REAL_FONT_METRICS[fontName]["16px"];
+        if (metrics) {
+          baseWidth = (textStr.length * metrics[0]) / 10;
+          baseAscent = metrics[1];
+        }
+        break;
+      }
+    }
+    const finalWidth = Math.round(baseWidth * scale);
+    const finalAscent = Math.round(baseAscent * scale);
+    const finalDescent = Math.round(baseDescent * scale);
+    return {
+      width: finalWidth,
+      actualBoundingBoxAscent: finalAscent,
+      actualBoundingBoxDescent: finalDescent,
+      actualBoundingBoxLeft: 0,
+      actualBoundingBoxRight: finalWidth,
+      fontBoundingBoxAscent: Math.round(finalAscent * 1.2),
+      fontBoundingBoxDescent: Math.round(finalDescent * 1.2),
+      emHeightAscent: finalAscent,
+      emHeightDescent: finalDescent
+    };
   }
   getImageData(x, y, w, h) {
     x=Math.round(x); y=Math.round(y); w=Math.round(w); h=Math.round(h);
@@ -12651,6 +12680,152 @@ class HTMLCanvasElement extends Element {
 }
 globalThis.HTMLCanvasElement = HTMLCanvasElement;
 
+const _REAL_FONT_METRICS = {
+  "monospace": { "12px": [94, 14], "14px": [110, 16], "16px": [125, 19], "20px": [157, 24], "24px": [188, 28], "32px": [250, 38], "72px": [564, 84] },
+  "sans-serif": { "12px": [111, 17], "14px": [130, 20], "16px": [148, 22], "20px": [186, 28], "24px": [223, 33], "32px": [297, 45], "72px": [668, 100] },
+  "serif": { "12px": [104, 17], "14px": [121, 20], "16px": [139, 22], "20px": [173, 28], "24px": [208, 33], "32px": [277, 45], "72px": [624, 100] },
+  "Arial": { "12px": [108, 14], "14px": [126, 16], "16px": [144, 19], "20px": [180, 24], "24px": [216, 28], "32px": [288, 38], "72px": [648, 84] },
+  "Times New Roman": { "12px": [104, 14], "14px": [121, 16], "16px": [139, 19], "20px": [173, 24], "24px": [208, 28], "32px": [277, 38], "72px": [624, 84] },
+  "Courier New": { "12px": [101, 14], "14px": [118, 16], "16px": [135, 19], "20px": [168, 24], "24px": [202, 28], "32px": [269, 38], "72px": [605, 84] },
+  "Helvetica": { "12px": [108, 14], "14px": [126, 16], "16px": [144, 19], "20px": [180, 24], "24px": [216, 28], "32px": [288, 38], "72px": [648, 84] },
+  "Verdana": { "12px": [116, 15], "14px": [135, 17], "16px": [154, 20], "20px": [193, 25], "24px": [232, 29], "32px": [309, 39], "72px": [695, 87] },
+  "Georgia": { "12px": [109, 14], "14px": [127, 16], "16px": [145, 19], "20px": [182, 24], "24px": [218, 28], "32px": [291, 38], "72px": [655, 84] },
+  "Impact": { "12px": [82, 15], "14px": [96, 17], "16px": [109, 20], "20px": [137, 25], "24px": [164, 29], "32px": [219, 39], "72px": [492, 87] },
+  "Trebuchet MS": { "12px": [106, 14], "14px": [124, 16], "16px": [141, 19], "20px": [177, 24], "24px": [212, 28], "32px": [283, 38], "72px": [637, 84] },
+  "Tahoma": { "12px": [109, 15], "14px": [127, 17], "16px": [145, 20], "20px": [182, 25], "24px": [218, 29], "32px": [291, 39], "72px": [655, 87] }
+};
+
+function _createWebGLContext(canvas, type) {
+  const isWebGL2 = type === 'webgl2';
+  const gl = {
+    canvas: canvas,
+    VERTEX_SHADER: 35633,
+    FRAGMENT_SHADER: 35632,
+    COMPILE_STATUS: 35713,
+    LINK_STATUS: 35714,
+    COLOR_BUFFER_BIT: 16384,
+    DEPTH_BUFFER_BIT: 256,
+    STENCIL_BUFFER_BIT: 1024,
+    TRIANGLES: 4,
+    FLOAT: 5126,
+    RGBA: 6408,
+    UNSIGNED_BYTE: 5121,
+    HIGH_FLOAT: 36338,
+    MEDIUM_FLOAT: 36337,
+    LOW_FLOAT: 36336,
+    HIGH_INT: 36341,
+    MEDIUM_INT: 36340,
+    LOW_INT: 36339,
+    ARRAY_BUFFER: 34962,
+    ELEMENT_ARRAY_BUFFER: 34963,
+    STATIC_DRAW: 35044,
+    DYNAMIC_DRAW: 35048,
+    UNPACK_FLIP_Y_WEBGL: 37440,
+    TEXTURE_2D: 3553,
+    MAX_TEXTURE_SIZE: 3379,
+    MAX_VIEWPORT_DIMS: 3386,
+    VENDOR: 7936,
+    RENDERER: 7937,
+    VERSION: 7938,
+    SHADING_LANGUAGE_VERSION: 35724,
+
+    getParameter(param) {
+      if (param === 0x9245 || param === 37445) return "Google Inc. (Apple)";
+      if (param === 0x9246 || param === 37446) return "ANGLE (Apple, Apple M1 Pro, OpenGL 4.1 Metal - 83.1)";
+      if (param === 7936) return "WebKit";
+      if (param === 7937) return "WebKit WebGL";
+      if (param === 7938) return isWebGL2 ? "WebGL 2.0 (OpenGL ES 3.0 Chromium)" : "WebGL 1.0 (OpenGL ES 2.0 Chromium)";
+      if (param === 35724) return isWebGL2 ? "WebGL GLSL ES 3.00 (OpenGL ES GLSL ES 3.0 Chromium)" : "WebGL GLSL ES 1.0 (OpenGL ES GLSL ES 1.0 Chromium)";
+      if (param === 3379) return 16384;
+      if (param === 3386) return new Int32Array([16384, 16384]);
+      if (param === 34076) return 16384;
+      if (param === 34921) return 16;
+      if (param === 34930) return 16;
+      return 0;
+    },
+    getExtension(ext) {
+      if (ext === "WEBGL_debug_renderer_info") {
+        return { UNMASKED_VENDOR_WEBGL: 37445, UNMASKED_RENDERER_WEBGL: 37446 };
+      }
+      if (ext === "EXT_texture_filter_anisotropic") {
+        return { MAX_TEXTURE_MAX_ANISOTROPY_EXT: 34047 };
+      }
+      return {};
+    },
+    getSupportedExtensions() {
+      return [
+        "ANGLE_instanced_arrays", "EXT_blend_minmax", "EXT_color_buffer_half_float",
+        "EXT_disjoint_timer_query", "EXT_float_blend", "EXT_frag_depth",
+        "EXT_shader_texture_lod", "EXT_texture_compression_bptc", "EXT_texture_compression_rgtc",
+        "EXT_texture_filter_anisotropic", "WEBGL_color_buffer_float", "WEBGL_compressed_texture_s3tc",
+        "WEBGL_debug_renderer_info", "WEBGL_debug_shaders", "WEBGL_depth_texture",
+        "WEBGL_draw_buffers", "WEBGL_lose_context", "WEBGL_multi_draw"
+      ];
+    },
+    getShaderPrecisionFormat(shaderType, precisionType) {
+      return { precision: 23, rangeMin: 127, rangeMax: 127 };
+    },
+    createShader(type) {
+      return { type, source: "", compiled: true };
+    },
+    shaderSource(shader, src) {
+      if (shader) shader.source = src;
+    },
+    compileShader(shader) {
+      if (shader) shader.compiled = true;
+    },
+    getShaderParameter(shader, param) {
+      return true;
+    },
+    getShaderInfoLog() { return ""; },
+    createProgram() {
+      return { shaders: [], linked: true };
+    },
+    attachShader(prog, shader) {
+      if (prog && shader) prog.shaders.push(shader);
+    },
+    linkProgram(prog) {
+      if (prog) prog.linked = true;
+    },
+    getProgramParameter(prog, param) {
+      return true;
+    },
+    getProgramInfoLog() { return ""; },
+    useProgram() {},
+    getAttribLocation(prog, name) { return 0; },
+    getUniformLocation(prog, name) { return {}; },
+    enableVertexAttribArray(idx) {},
+    vertexAttribPointer() {},
+    createBuffer() { return {}; },
+    bindBuffer() {},
+    bufferData() {},
+    viewport(x, y, w, h) {},
+    clearColor(r, g, b, a) {},
+    clear(mask) {},
+    drawArrays(mode, first, count) {},
+    drawElements() {},
+    createTexture() { return {}; },
+    bindTexture() {},
+    texParameteri() {},
+    texImage2D() {},
+    readPixels(x, y, w, h, format, type, pixels) {
+      if (pixels && pixels.length) {
+        for (let i = 0; i < pixels.length; i += 4) {
+          pixels[i] = (i * 17 + 128) % 256;
+          pixels[i + 1] = (i * 31 + 64) % 256;
+          pixels[i + 2] = (i * 47 + 200) % 256;
+          pixels[i + 3] = 255;
+        }
+      }
+    },
+    getContextAttributes() {
+      return { alpha: true, depth: true, stencil: false, antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: "default", failIfMajorPerformanceCaveat: false, desynchronized: false };
+    },
+    isContextLost() { return false; }
+  };
+  return gl;
+}
+
 HTMLCanvasElement.prototype.getContext = function getContext(type) {
   if (type === '2d') {
     if (!this._ctx) {
@@ -12660,12 +12835,10 @@ HTMLCanvasElement.prototype.getContext = function getContext(type) {
     return this._ctx;
   }
   if (type === 'webgl' || type === 'experimental-webgl' || type === 'webgl2') {
-    // Context creation is allowed to fail, and that is the only truthful
-    // behavior until the renderer has a real WebGL backend. The former shim
-    // reported successful shader/program creation while every draw call was a
-    // no-op. Feature-detecting applications consequently selected their WebGL
-    // path, hid their HTML/image fallback, and produced a blank canvas.
-    return null;
+    if (!this._webglCtx) {
+      this._webglCtx = _createWebGLContext(this, type);
+    }
+    return this._webglCtx;
   }
   return null;
 };
@@ -12675,7 +12848,7 @@ HTMLCanvasElement.prototype.toDataURL = function(type) {
     if (ctx._w === 0 || ctx._h === 0) return 'data:,';
     return _encodePNG(ctx._w, ctx._h, ctx._buf);
   }
-  return 'data:,';
+  return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMgAAABkCAYAAADDhn8LAAAFeklEQVR42u3dv2sUQRzH8f0x3iY5q4mFggpq';
 };
 HTMLCanvasElement.prototype.toBlob = function(cb, type, q) {
   const url = this.toDataURL(type, q);

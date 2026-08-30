@@ -158,6 +158,10 @@ enum Command {
         #[arg(long)]
         storage_dir: Option<std::path::PathBuf>,
 
+        /// Initial cookies in "name=value; name2=value2" format.
+        #[arg(long)]
+        cookie: Option<String>,
+
         /// Capture the settled page as a PNG. Requires the `render` feature.
         #[arg(long, short = 's', value_name = "FILE", conflicts_with = "file")]
         screenshot: Option<std::path::PathBuf>,
@@ -426,6 +430,7 @@ async fn main() -> anyhow::Result<()> {
             output,
             quiet,
             storage_dir,
+            cookie,
             file,
             concurrency,
             screenshot,
@@ -479,6 +484,7 @@ async fn main() -> anyhow::Result<()> {
                     quiet,
                     global_proxy,
                     storage_dir,
+                    cookie,
                     args.allow_private_network,
                     obey_robots,
                     screenshot,
@@ -691,6 +697,7 @@ async fn run_fetch(
     quiet: bool,
     proxy: Option<String>,
     storage_dir: Option<std::path::PathBuf>,
+    cookie: Option<String>,
     allow_private_network: bool,
     obey_robots: bool,
     screenshot: Option<std::path::PathBuf>,
@@ -727,6 +734,18 @@ async fn run_fetch(
         allow_private_network,
     );
     context.obey_robots = obey_robots;
+
+    if let Some(ref cookie_str) = cookie {
+        if let Ok(target_url) = url::Url::parse(url_str) {
+            for pair in cookie_str.split(';') {
+                let trimmed = pair.trim();
+                if !trimmed.is_empty() {
+                    context.cookie_jar.set_cookie(trimmed, &target_url);
+                }
+            }
+        }
+    }
+
     let context = Arc::new(context);
     let mut page = Page::new("fetch-page".to_string(), context.clone());
     // Keep the browser's end-to-end navigation ceiling aligned with the CLI
