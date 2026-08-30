@@ -13059,72 +13059,142 @@ globalThis.Worker = class Worker {
     if (typeof url === 'string') {
       const blob = globalThis.__blobStore?.[url];
       if (blob) {
-        worker._code = blob;
-        // Auto-start on next tick so caller can set onmessage first.
-        setTimeout(() => worker._autoRun(), 0);
+        (async () => {
+          try {
+            worker._code = await worker._prepareCode(blob, globalThis.location?.href || '');
+            if (!worker._terminated) worker._autoRun();
+          } catch(e) { if (worker.onerror) worker.onerror(e); }
+        })();
         return;
       }
       // Resolve relative URLs against the current page.
       if (!url.startsWith('http') && !url.startsWith('blob:') && !url.startsWith('data:')) {
         try { resolvedUrl = new URL(url, globalThis.location?.href || '').href; } catch(e) {}
       }
+      worker._url = resolvedUrl;
       (async () => {
         try {
           const resp = await fetch(resolvedUrl);
-          worker._code = await resp.text();
+          const rawCode = await resp.text();
+          worker._code = await worker._prepareCode(rawCode, resolvedUrl);
           if (!worker._terminated) worker._autoRun();
         } catch(e) { if (worker.onerror) worker.onerror(e); }
       })();
     }
   }
+
+  async _prepareCode(code, baseUrl) {
+    if (typeof code !== 'string') return code;
+    const importRegex = /(?:self\.)?importScripts\s*\(([^)]+)\);?/g;
+    let match;
+    const importedUrls = [];
+    while ((match = importRegex.exec(code)) !== null) {
+      const argsStr = match[1];
+      const urls = argsStr.split(',').map(s => s.trim().replace(/^['"]|['"]$/g, ''));
+      importedUrls.push(...urls);
+    }
+    if (importedUrls.length === 0) return code;
+
+    let combinedCode = '';
+    for (const u of importedUrls) {
+      if (!u) continue;
+      let resolved = u;
+      if (!u.startsWith('http') && !u.startsWith('data:') && !u.startsWith('blob:')) {
+        try { resolved = new URL(u, baseUrl).href; } catch(e) {}
+      }
+      try {
+        const resp = await fetch(resolved);
+        const text = await resp.text();
+        // Recursively prepare in case imported script also calls importScripts
+        const nested = await this._prepareCode(text, resolved);
+        combinedCode += nested + '\n';
+      } catch(e) {
+        console.error('Failed to preload importScript:', u, e.message);
+      }
+    }
+    const cleanCode = code.replace(/(?:self\.)?importScripts\s*\([^)]+\);?/g, '/* importScripts executed */');
+    return combinedCode + '\n' + cleanCode;
+  }
+
   _makeScope() {
     const worker = this;
-    // WorkerGlobalScope defined + no document property → IS_WORKER_SCOPE = true in creepjs
-    const scope = {
-      WorkerGlobalScope: function WorkerGlobalScope() {},
-      DedicatedWorkerGlobalScope: function DedicatedWorkerGlobalScope() {},
-      postMessage: (msg) => {
-        if (worker._terminated) return;
-        const evt = { data: msg };
-        if (worker.onmessage) worker.onmessage(evt);
-        const ls = worker._listeners['message'] || [];
-        for (const h of ls) h(evt);
-      },
-      addEventListener: (type, fn) => {
-        if (!scope._ev) scope._ev = {};
-        if (!scope._ev[type]) scope._ev[type] = [];
-        scope._ev[type].push(fn);
-      },
-      close: () => { worker._terminated = true; },
-      crypto: globalThis.crypto,
-      Crypto: globalThis.Crypto,
-      TextEncoder: globalThis.TextEncoder,
-      TextDecoder: globalThis.TextDecoder,
-      atob: globalThis.atob,
-      btoa: globalThis.btoa,
-      setTimeout: globalThis.setTimeout,
-      setInterval: globalThis.setInterval,
-      clearTimeout: globalThis.clearTimeout,
-      clearInterval: globalThis.clearInterval,
-      scheduler: globalThis.scheduler,
-      Scheduler: globalThis.Scheduler,
-      fetch: globalThis.fetch,
-      console: globalThis.console,
-      performance: globalThis.performance,
-      location: globalThis.location,
-    };
+    const scope = Object.create(globalThis);
+
+    scope.WorkerGlobalScope = function WorkerGlobalScope() {};
+    scope.DedicatedWorkerGlobalScope = function DedicatedWorkerGlobalScope() {};
     scope.self = scope;
+    scope.globalThis = scope;
+    scope.document = undefined;
+    scope.window = undefined;
+    scope.name = worker._name || '';
+
+    scope.postMessage = (msg) => {
+      if (worker._terminated) return;
+      const evt = { data: msg };
+      setTimeout(() => {
+        if (worker._terminated) return;
+        if (typeof worker.onmessage === 'function') {
+          try { worker.onmessage(evt); } catch (e) { console.error('worker.onmessage error:', e.message); }
+        }
+        const ls = worker._listeners['message'] || [];
+        for (const h of ls) {
+          try { h(evt); } catch (e) { console.error('worker listener error:', e.message); }
+        }
+      }, 0);
+    };
+
+    scope.addEventListener = (type, fn) => {
+      if (!scope._ev) scope._ev = {};
+      if (!scope._ev[type]) scope._ev[type] = [];
+      scope._ev[type].push(fn);
+    };
+
+    scope.removeEventListener = (type, fn) => {
+      if (scope._ev && scope._ev[type]) {
+        scope._ev[type] = scope._ev[type].filter(h => h !== fn);
+      }
+    };
+
+    scope.close = () => { worker._terminated = true; };
+
+    scope.importScripts = (...urls) => {
+      for (const u of urls) {
+        if (!u) continue;
+        let resolved = u;
+        if (!u.startsWith('http') && !u.startsWith('data:') && !u.startsWith('blob:')) {
+          try { resolved = new URL(u, worker._url || globalThis.location?.href || '').href; } catch(e) {}
+        }
+        fetch(resolved).then(r => r.text()).then(src => {
+          try {
+            const subFn = new Function('self', 'postMessage', 'addEventListener', 'removeEventListener', 'close', 'importScripts', src);
+            subFn(scope, scope.postMessage, scope.addEventListener, scope.removeEventListener, scope.close, scope.importScripts);
+          } catch(e) { console.error('importScripts runtime eval error:', e.message); }
+        }).catch(e => console.error('importScripts fetch error:', e.message));
+      }
+    };
+
+    if (worker._url && !worker._url.startsWith('blob:')) {
+      try { scope.location = new URL(worker._url); } catch(e) {}
+    }
+
     return scope;
   }
+  _getScope() {
+    if (!this._scope) {
+      this._scope = this._makeScope();
+    }
+    return this._scope;
+  }
   _autoRun() {
-    if (this._terminated || !this._code) return;
+    if (this._terminated || !this._code || this._ran) return;
+    this._ran = true;
     const worker = this;
-    const scope = worker._makeScope();
+    const scope = worker._getScope();
     try {
-      const fn = new Function('self', 'postMessage', 'addEventListener', 'close', worker._code);
-      fn(scope, scope.postMessage, scope.addEventListener, scope.close);
+      const fn = new Function('self', 'postMessage', 'addEventListener', 'removeEventListener', 'close', 'importScripts', worker._code);
+      fn.call(scope, scope, scope.postMessage, scope.addEventListener, scope.removeEventListener, scope.close, scope.importScripts);
     } catch(e) {
-      console.error('Worker error:', e.message);
+      console.error('Worker init error:', e.message, '\nStack:', e.stack);
       if (worker.onerror) worker.onerror(e);
     }
   }
@@ -13132,21 +13202,26 @@ globalThis.Worker = class Worker {
     if (this._terminated) return;
     const worker = this;
     setTimeout(() => {
-      if (worker._terminated || !worker._code) return;
-      const scope = worker._makeScope();
+      if (worker._terminated) return;
+      const scope = worker._getScope();
+      const evt = { data };
       try {
-        const fn = new Function('self', 'postMessage', 'addEventListener', 'close', worker._code);
-        fn(scope, scope.postMessage, scope.addEventListener, scope.close);
         const evs = (scope._ev && scope._ev['message']) || [];
-        if (evs.length) { for (const h of evs) h({ data }); }
-        else if (scope.onmessage) scope.onmessage({ data });
+        if (evs.length) {
+          for (const h of evs) h.call(scope, evt);
+        }
+        if (typeof scope.onmessage === 'function') {
+          scope.onmessage.call(scope, evt);
+        }
       } catch(e) {
-        console.error('Worker error:', e.message);
+        console.error('Worker message error:', e.message);
         if (worker.onerror) worker.onerror(e);
       }
     }, 0);
   }
-  terminate() { this._terminated = true; }
+  terminate() {
+    this._terminated = true;
+  }
   addEventListener(type, fn) {
     if (!this._listeners[type]) this._listeners[type] = [];
     this._listeners[type].push(fn);
